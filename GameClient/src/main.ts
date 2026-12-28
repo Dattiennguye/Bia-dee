@@ -1388,21 +1388,27 @@ net.onStatus(() => {
   }
 });
 
+let waitSince = 0;
 function updateBanner(): void {
   const st = net.status;
+  if (st === 'online') waitSince = 0;
   let txt = '';
   let err = false;
   if (!navigator.onLine) { txt = '📴 Không có Internet'; err = true; }
   else if (screen === 'splash') txt = '';
   else if (net.local) txt = '';
-  else if (st === 'reconnecting') txt = '🔄 Mất kết nối — đang thử lại…';
-  else if (st === 'connecting') txt = '⏳ Đang kết nối máy chủ…';
+  else if (st === 'reconnecting' || st === 'connecting') {
+    if (!waitSince) waitSince = Date.now();
+    const slow = Date.now() - waitSince > 5000; // máy chủ miễn phí "ngủ" khi vắng người, cần ~1 phút để dậy
+    txt = slow ? '⏳ Máy chủ đang khởi động, vui lòng chờ khoảng 1 phút…' : st === 'reconnecting' ? '🔄 Mất kết nối — đang thử lại…' : '⏳ Đang kết nối máy chủ…';
+  }
   else if (st === 'offline') { txt = '⚠️ Không kết nối được máy chủ'; err = true; }
   banner.hidden = !txt;
   banner.textContent = txt;
   banner.classList.toggle('err', err);
 }
 
+window.setInterval(() => { if (net.status === 'online') waitSince = 0; else updateBanner(); }, 2000);
 window.addEventListener('online', () => { updateBanner(); net.nudge(); });
 window.addEventListener('offline', updateBanner);
 document.addEventListener('visibilitychange', () => { music.pauseAll(document.hidden); if (!document.hidden) net.nudge(); });

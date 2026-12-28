@@ -176,9 +176,10 @@ function moveBall(b: Ball, dt: number): void {
 }
 
 function isAtRest(b: Ball): boolean {
+  const r2 = PHYS.rest * PHYS.rest;
   return (
-    Math.hypot(b.vx, b.vy) < PHYS.rest &&
-    Math.hypot(b.wx, b.wy) * R < PHYS.rest &&
+    b.vx * b.vx + b.vy * b.vy < r2 &&
+    (b.wx * b.wx + b.wy * b.wy) * R * R < r2 &&
     Math.abs(b.wz) * R < PHYS.rest
   );
 }
@@ -214,7 +215,8 @@ export function simulateShot(start: BallState[], shot: ShotInput): SimResult {
     let anyMoving = false;
     // chia nhỏ bước theo tốc độ lớn nhất (<= ~1,5mm mỗi bước con) để va chạm không bị xuyên/lệch điểm chạm
     let vmax = 0;
-    for (const b of balls) if (!b.pocketed) vmax = Math.max(vmax, Math.hypot(b.vx, b.vy));
+    for (const b of balls) if (!b.pocketed) { const sv = b.vx * b.vx + b.vy * b.vy; if (sv > vmax) vmax = sv; }
+    vmax = Math.sqrt(vmax);
     const nSub = Math.min(8, Math.max(1, Math.ceil((vmax * PHYS.dt) / 0.0015)));
     const h = PHYS.dt / nSub;
     for (let sub = 0; sub < nSub; sub++) {
@@ -360,10 +362,14 @@ function pocketCheck(b: Ball): number {
     const p = POCKETS[i];
     const dx = p.x - b.x;
     const dy = p.y - b.y;
-    const d = Math.hypot(dx, dy);
+    // loại nhanh các bi ở xa miệng lỗ (đa số các bước) trước khi tính căn
+    if (dx > p.r || dx < -p.r || dy > p.r || dy < -p.r) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= p.r * p.r) continue;
+    const d = Math.sqrt(d2);
     if (d < p.r * 0.7) return i;
-    if (d < p.r) {
-      const sp = Math.hypot(b.vx, b.vy);
+    {
+      const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
       if (sp > 1e-6 && (b.vx * dx + b.vy * dy) / (sp * d) > 0.5) return i;
     }
   }

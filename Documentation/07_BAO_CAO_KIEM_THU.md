@@ -93,3 +93,15 @@ Lỗi tìm thấy và sửa nhờ bộ này:
 - Phép đo tua nhanh/tốc độ ban đầu phụ thuộc FPS (sandbox dựng hình phần mềm ~1 FPS) nên sai; đã đổi sang đo theo thời gian mô phỏng.
 
 Giới hạn: FPS, nhiệt độ, RAM thật trên điện thoại vẫn chưa đo được trong sandbox; các ngưỡng draw calls/tam giác/texture là ngân sách tự đặt, không phải số đo trên máy thật.
+
+## v2.0 — Tối ưu chơi trực tuyến cho máy yếu
+**Máy chủ (đo bằng `npx tsx Tests/bench-net.ts`, 30 cú đánh, máy dev):**
+- Mô phỏng một cú đánh: trung vị 28,5 ms → 11,4 ms (nhanh gấp ~2,5 lần), tối đa 67 ms → 49 ms. Nguyên nhân: `Math.hypot` và kiểm tra lỗ chạy cho mọi bi ở mọi bước con; nay loại nhanh bằng so sánh bình phương, chỉ tính căn khi bi gần miệng lỗ. 82 test vật lý/luật vẫn đạt. Máy chủ Render gói Free chậm hơn máy dev nhiều lần nên mức giảm này quan trọng với độ trễ sau mỗi cú đánh.
+- Dung lượng tin kết quả: trung vị 2,7 KB, cú phá bi tối đa ~21 KB (gzip còn ~1,2 KB): đã nhỏ, không bật nén WebSocket (tốn CPU của máy chủ yếu hơn lợi).
+
+**Máy khách (điện thoại yếu):**
+- Chế độ tiết kiệm (`scene.eco`): giới hạn 30 khung/giây, tắt vệt màu và vật trôi nổi ở nền, hạ độ phân giải. Tự bật khi: cấu hình đồ họa "Thấp"; hoặc "Tự động" trên máy báo RAM ≤ 3 GB / ≤ 4 nhân (đồng thời bắt đầu ở 85% độ phân giải, trần DPR 1,25); hoặc "Tự động" khi đã hạ độ phân giải hết mức mà FPS vẫn thấp trong 3 cửa sổ đo liên tiếp.
+- Thông báo "Máy chủ đang khởi động, vui lòng chờ khoảng 1 phút…" khi chờ kết nối quá 5 giây (máy chủ Render Free ngủ khi vắng người).
+- Kiểm thử: `Tests/ui/eco.cjs` (giả lập máy yếu/khỏe, 6 mục đạt).
+
+Giới hạn: chưa đo FPS/độ trễ thật trên điện thoại và trên máy chủ Render; "máy yếu" xác định theo thông số phần cứng báo về hoặc FPS đo được, chưa kiểm chứng trên thiết bị cụ thể.

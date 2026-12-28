@@ -540,6 +540,9 @@ export class BilliardScene {
   private targetMs = 16.7;
   refreshHz = 60;
   menuMode = false;
+  /** Chế độ tiết kiệm cho máy yếu: 30 khung/giây, tắt vệt màu và vật trôi nổi, giảm độ phân giải */
+  eco = false;
+  private ecoBad = 0;
   private lastRender = 0;
 
   // vật tạm (không cấp phát trong vòng lặp)
@@ -647,6 +650,7 @@ export class BilliardScene {
     const g = this.envGroups[e.id];
     g.visible = true;
     this.floaters = (g.userData.floaters as THREE.Mesh[]) ?? [];
+    for (const f of this.floaters) f.visible = !this.eco;
     (this.sky.material as THREE.MeshBasicMaterial).map = this.skyTexture(e);
     (this.sky.material as THREE.MeshBasicMaterial).needsUpdate = true;
     this.scene.background = new THREE.Color(e.fog[0]);
@@ -1365,7 +1369,7 @@ export class BilliardScene {
 
   private updateTrail(dt: number): void {
     const T = this.trail, n = T.life.length;
-    const kind = this.fxOn ? this.fx.trail : 'none';
+    const kind = this.fxOn && !this.eco ? this.fx.trail : 'none';
     const mat = T.pts.material as THREE.PointsMaterial;
     const want = kind === 'hearts' ? T.mats.heart : kind === 'stars' ? T.mats.star : T.mats.glow;
     if (mat.map !== want) { mat.map = want; mat.needsUpdate = true; }
@@ -1397,11 +1401,30 @@ export class BilliardScene {
   }
 
   // ---------- điều khiển ----------
+  /** Bật/tắt chế độ tiết kiệm (máy yếu) */
+  setEco(on: boolean): void {
+    if (this.eco === on) return;
+    this.eco = on;
+    this.ecoBad = 0;
+    for (const f of this.floaters) f.visible = !on;
+    this.trail.pts.visible = !on;
+    this.lastTs = 0;
+  }
+
+  /** Máy yếu theo phần cứng báo về (RAM ≤ 3 GB hoặc ≤ 4 nhân) */
+  static weakDevice(): boolean {
+    const n = navigator as Navigator & { deviceMemory?: number };
+    return (n.deviceMemory !== undefined && n.deviceMemory <= 3) || (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
-    const cap = q === 'low' ? 1 : q === 'medium' ? 1.5 : q === 'high' ? 2.5 : 2;
+    // 'Thấp' luôn tiết kiệm; 'Tự động' bắt đầu ở mức nhẹ trên máy yếu và tự bật tiết kiệm khi không đạt FPS
+    this.setEco(q === 'low' || (q === 'auto' && BilliardScene.weakDevice()));
+    const weakAuto = q === 'auto' && BilliardScene.weakDevice();
+    const cap = q === 'low' ? 1 : q === 'medium' ? 1.5 : q === 'high' ? 2.5 : weakAuto ? 1.25 : 2;
     this.baseDpr = Math.min(window.devicePixelRatio || 1, cap);
-    this.dprScale = 1;
+    this.dprScale = weakAuto ? 0.85 : 1;
     this.goodWindows = 0;
     const high = q === 'high';
     this.renderer.shadowMap.enabled = high;
@@ -1652,7 +1675,7 @@ export class BilliardScene {
 
   private frame(ts: number): void {
     if (document.hidden) { this.lastTs = 0; return; }
-    if (this.menuMode && ts - this.lastRender < 30) return;
+    if ((this.menuMode || this.eco) && ts - this.lastRender < (this.menuMode ? 30 : 31)) return;
     this.lastRender = ts;
     const ms = this.lastTs ? ts - this.lastTs : 16.7;
     this.lastTs = ts;
@@ -1664,7 +1687,7 @@ export class BilliardScene {
     this.updateGuides(now);
     this.updateTrail(dt);
     this.updateCamera(dt, now);
-    for (const f of this.floaters) {
+    if (!this.eco) for (const f of this.floaters) {
       f.userData.float += dt;
       f.position.y += Math.sin(f.userData.float) * 0.002;
       f.rotation.y += dt * 0.3;
@@ -1688,19 +1711,23 @@ export class BilliardScene {
     this.winN = 0; this.winSum = 0; this.winMin = 1e9;
     if (this.quality !== 'auto' || menu) return;
     if (this.cooldown > 0) { this.cooldown--; return; }
-    if (avg > this.targetMs * 1.3 && this.dprScale > 0.55) {
+    const tgt = this.eco ? 1000 / 30 : this.targetMs;
+    if (avg > tgt * 1.3 && this.dprScale > 0.55) {
       this.dprScale = Math.max(0.55, +(this.dprScale - 0.12).toFixed(2));
       this.goodWindows = 0;
       this.cooldown = 2;
       this.applyDpr();
-    } else if (avg < this.targetMs * 1.12 && this.dprScale < 1) {
+    } else if (avg > tgt * 1.3 && !this.eco) {
+      // đã hạ độ phân giải hết mức mà vẫn chậm: chuyển sang chế độ tiết kiệm
+      if (++this.ecoBad >= 3) this.setEco(true);
+    } else if (avg < tgt * 1.12 && this.dprScale < 1) {
       if (++this.goodWindows >= 8) {
         this.dprScale = Math.min(1, +(this.dprScale + 0.08).toFixed(2));
         this.goodWindows = 0;
         this.cooldown = 4;
         this.applyDpr();
       }
-    } else if (avg >= this.targetMs * 1.12) this.goodWindows = 0;
+    } else if (avg >= tgt * 1.12) this.goodWindows = 0;
   }
 
   private updatePlayback(now: number): void {
